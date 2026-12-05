@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Boot-Leg Jaw Breaker (JBK-1.0) Audio Unit</title>
+    <organization>com.bootleg</organization>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="x86_64,arm64"/>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.bootleg.jawbreaker.au.pkg"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.bootleg.jawbreaker.au.pkg" visible="false">
+        <pkg-ref id="com.bootleg.jawbreaker.au.pkg"/>
+    </choice>
+    <pkg-ref id="com.bootleg.jawbreaker.au.pkg" version="1.0.0" onConclusion="none">JawBreaker_Component.pkg</pkg-ref>
+</installer-gui-script>

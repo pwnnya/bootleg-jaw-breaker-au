@@ -1,0 +1,157 @@
+name: Build macOS Universal AU & Installer
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-au:
+    name: Build Universal AU (.component) & One-Click .pkg
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Universal Binary arm64 + x86_64)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" \
+            -DCMAKE_POLICY_VERSION_MINIMUM="3.5"
+
+      - name: Compile Release AU & Standalone
+        run: |
+          CPU_CORES=$(sysctl -n hw.logicalcpu)
+          cmake --build build --config Release --target JawBreaker_AU JawBreaker_Standalone --parallel "$CPU_CORES"
+
+      - name: Verify Universal Binary & Ad-Hoc Codesign
+        run: |
+          set -euo pipefail
+          COMPONENT_PATH=$(find build -name "Jaw Breaker.component" -type d | head -n 1)
+          if [ -z "$COMPONENT_PATH" ] || [ ! -d "$COMPONENT_PATH" ]; then
+            echo "Error: Jaw Breaker.component not found!"
+            exit 1
+          fi
+          echo "Located AU bundle: $COMPONENT_PATH"
+
+          # Verify bundle structure
+          test -f "$COMPONENT_PATH/Contents/Info.plist"
+          MACOS_EXEC="$COMPONENT_PATH/Contents/MacOS/Jaw Breaker"
+          test -f "$MACOS_EXEC"
+
+          # Verify Universal Binary (must contain both arm64 and x86_64)
+          file "$MACOS_EXEC"
+          ARCHS=$(lipo -archs "$MACOS_EXEC")
+          echo "Detected architectures: $ARCHS"
+          echo "$ARCHS" | grep -q "arm64"
+          echo "$ARCHS" | grep -q "x86_64"
+
+          # Clean extended attributes & perform ad-hoc deep codesign
+          xattr -cr "$COMPONENT_PATH" || true
+          codesign --force --deep --sign - "$COMPONENT_PATH"
+          codesign --verify --deep --strict --verbose=2 "$COMPONENT_PATH"
+
+          echo "COMPONENT_PATH=$COMPONENT_PATH" >> "$GITHUB_ENV"
+
+      - name: Build One-Click macOS .pkg Installer & Test Installation
+        run: |
+          set -euo pipefail
+          rm -rf pkg_work dist_stage
+          mkdir -p pkg_work/root pkg_work/scripts pkg_work/resources
+          mkdir -p "dist_stage/Boot-Leg_Jaw_Breaker_JBK-1.0"
+
+          cp -R "$COMPONENT_PATH" "pkg_work/root/Jaw Breaker.component"
+          xattr -cr "pkg_work/root/Jaw Breaker.component" || true
+          codesign --force --deep --sign - "pkg_work/root/Jaw Breaker.component"
+
+          # Normalize postinstall line endings (LF) and permissions
+          tr -d '\r' < Installer/postinstall > pkg_work/scripts/postinstall
+          chmod 755 pkg_work/scripts/postinstall
+
+          cp Installer/welcome.html pkg_work/resources/welcome.html
+          cp Installer/conclusion.html pkg_work/resources/conclusion.html
+          cp Installer/distribution.xml pkg_work/distribution.xml
+
+          # Disable bundle relocation so Installer always writes to /Library/Audio/Plug-Ins/Components
+          pkgbuild --analyze --root "pkg_work/root" pkg_work/component.plist
+          /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" pkg_work/component.plist
+
+          pkgbuild \
+            --root "pkg_work/root" \
+            --component-plist "pkg_work/component.plist" \
+            --scripts "pkg_work/scripts" \
+            --identifier "com.bootleg.jawbreaker.au.pkg" \
+            --version "1.0.0" \
+            --install-location "/Library/Audio/Plug-Ins/Components" \
+            "pkg_work/JawBreaker_Component.pkg"
+
+          PKG_OUT="dist_stage/Boot-Leg_Jaw_Breaker_JBK-1.0/Boot-Leg_Jaw_Breaker_JBK-1.0_Installer.pkg"
+          productbuild \
+            --distribution "pkg_work/distribution.xml" \
+            --resources "pkg_work/resources" \
+            --package-path "pkg_work" \
+            "$PKG_OUT"
+
+          # End-to-end test: install the generated .pkg onto the macOS runner
+          sudo installer -pkg "$PKG_OUT" -target /
+          test -d "/Library/Audio/Plug-Ins/Components/Jaw Breaker.component"
+          codesign --verify --deep --strict "/Library/Audio/Plug-Ins/Components/Jaw Breaker.component"
+
+      - name: Run Apple Audio Unit Validation (auval)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Jaw Breaker.component"
+          cp -R "/Library/Audio/Plug-Ins/Components/Jaw Breaker.component" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sudo killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -a
+          auval -v aufx Jbk1 BtLg
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/Jaw Breaker.component"
+
+      - name: Package .pkg & Chinese Guide into Distributable .zip
+        run: |
+          set -euo pipefail
+          cp "Installer/安装说明.txt" "dist_stage/Boot-Leg_Jaw_Breaker_JBK-1.0/安装说明.txt"
+          ZIP_NAME="Boot-Leg_Jaw_Breaker_JBK-1.0_macOS_Universal.zip"
+          ditto -c -k --keepParent "dist_stage/Boot-Leg_Jaw_Breaker_JBK-1.0" "$ZIP_NAME"
+          ls -lh "$ZIP_NAME"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - name: Upload Installer .zip as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Boot-Leg-Jaw-Breaker-JBK-1.0-macOS-Universal
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+      - name: Publish to GitHub Releases
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          name: "Boot-Leg Jaw Breaker (JBK-1.0) — macOS Logic Pro AU (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }})"
+          body: |
+            ## Boot-Leg Jaw Breaker (JBK-1.0) — Logic Pro 吉他失真效果器插件
+            - **支持架构**：macOS Universal Binary (`arm64` Apple Silicon + `x86_64` Intel)
+            - **插件格式**：Audio Unit (`.component`)，通过 Apple `auval` 官方严格校验
+            - **一键安装**：下载下方 `Boot-Leg_Jaw_Breaker_JBK-1.0_macOS_Universal.zip` 解压后双击 `.pkg` 即可自动完成安装、去隔离与缓存刷新（详见压缩包内 `安装说明.txt`）。
+          files: |
+            ${{ env.ZIP_NAME }}
+          draft: false
+          prerelease: false

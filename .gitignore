@@ -1,0 +1,16 @@
+build/
+cmake-build-*/
+out/
+.vs/
+.vscode/
+.idea/
+.DS_Store
+*.user
+*.suo
+*.aps
+*.ncb
+*.sdf
+*.opensdf
+*.VC.db
+*.zip
+*.pkg
