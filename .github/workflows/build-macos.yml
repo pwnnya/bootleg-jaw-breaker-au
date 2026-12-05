@@ -86,13 +86,8 @@ jobs:
           cp Installer/conclusion.html pkg_work/resources/conclusion.html
           cp Installer/distribution.xml pkg_work/distribution.xml
 
-          # Disable bundle relocation so Installer always writes to /Library/Audio/Plug-Ins/Components
-          pkgbuild --analyze --root "pkg_work/root" pkg_work/component.plist
-          /usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" pkg_work/component.plist
-
           pkgbuild \
             --root "pkg_work/root" \
-            --component-plist "pkg_work/component.plist" \
             --scripts "pkg_work/scripts" \
             --identifier "com.bootleg.jawbreaker.au.pkg" \
             --version "1.0.0" \

@@ -4,7 +4,7 @@ TARGET_COMPONENT="/Library/Audio/Plug-Ins/Components/Jaw Breaker.component"
 
 if [ -d "$TARGET_COMPONENT" ]; then
     /usr/bin/xattr -cr "$TARGET_COMPONENT" 2>/dev/null || true
-    /bin/chmod -R 755 "$TARGET_COMPONENT" 2>/dev/null || true
+    /bin/chmod -R a+rX "$TARGET_COMPONENT" 2>/dev/null || true
     /usr/sbin/chown -R root:wheel "$TARGET_COMPONENT" 2>/dev/null || true
 fi
 
