@@ -77,7 +77,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
     {
         wheelHoldFrames = 38; // Keep subtle tooltip visible ~0.6s after wheel tweak
-        juce::WheelDetailsFineHelper::apply (*this, e, wheel);
+        WheelDetailsFineHelper::apply (*this, e, wheel);
     }
 
     void paint (juce::Graphics& g) override
